@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ExtensionInfo
+    displayName="@string/extension_name"
+    icon="@drawable/ic_carbos"
+    id="bikedatecarbos"
+    scansDevices="false">
+    <DataType
+        description="@string/carbos_description"
+        displayName="@string/carbos"
+        graphical="true"
+        icon="@drawable/ic_carbos"
+        previewValue="72"
+        typeId="carbos" />
+    <BonusAction
+        actionId="carbos20"
+        displayName="@string/accion20" />
+    <BonusAction
+        actionId="carbos40"
+        displayName="@string/accion40" />
+    <BonusAction
+        actionId="carbos60"
+        displayName="@string/accion60" />
+</ExtensionInfo>

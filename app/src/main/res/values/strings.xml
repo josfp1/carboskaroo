@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Bike Date Carbos</string>
+    <string name="extension_name">Bike Date Carbos</string>
+    <string name="carbos">Carbos</string>
+    <string name="carbos_description">Reserva de carbohidratos estimada (tipo stamina) segun potencia y tomas</string>
+    <string name="accion20">Carbos +20 g</string>
+    <string name="accion40">Carbos +40 g</string>
+    <string name="accion60">Carbos +60 g</string>
+</resources>
