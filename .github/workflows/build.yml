@@ -1,0 +1,26 @@
+name: Compilar APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Compilar
+        run: |
+          if [ -d BikeDate_Karoo_Carbos ]; then cd BikeDate_Karoo_Carbos; fi
+          gradle --no-daemon app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BikeDate-Carbos-apk
+          path: "**/app/build/outputs/apk/release/*.apk"
