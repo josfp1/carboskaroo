@@ -7,6 +7,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -24,3 +26,13 @@ jobs:
         with:
           name: BikeDate-Carbos-apk
           path: "**/app/build/outputs/apk/release/*.apk"
+      - name: Publicar release (APK + manifest.json)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DIR=.
+          if [ -d BikeDate_Karoo_Carbos ]; then DIR=BikeDate_Karoo_Carbos; fi
+          VER=$(python3 -c "import json;print(json.load(open('$DIR/manifest.json'))['latestVersion'])")
+          cp "$(ls $DIR/app/build/outputs/apk/release/*.apk | head -1)" app-release.apk
+          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --title "v$VER" --notes "Compilado automaticamente" --target "$GITHUB_SHA" --latest
+          gh release upload "v$VER" app-release.apk "$DIR/manifest.json" --clobber
