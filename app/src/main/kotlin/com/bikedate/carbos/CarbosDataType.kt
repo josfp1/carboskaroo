@@ -1,6 +1,8 @@
 package com.bikedate.carbos
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -63,6 +65,12 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
                 val bmp = dibujar(w, h, estado)
                 val rv = RemoteViews(context.packageName, R.layout.carbos_view)
                 rv.setImageViewBitmap(R.id.imagen, bmp)
+                // Toque sobre el campo = +20 g (si el Karoo pasa el toque a la extension)
+                val toque = PendingIntent.getBroadcast(
+                    context, 0, Intent(context, TapReceiver::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                rv.setOnClickPendingIntent(R.id.imagen, toque)
                 emitter.updateView(rv)
             }
         }

@@ -18,6 +18,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
+      - name: Clave de firma (secreto KEYSTORE_B64)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          DIR=.
+          if [ "." != "." ] && [ -d . ]; then DIR=.; fi
+          if [ -z "$KEYSTORE_B64" ]; then echo "Falta el secreto KEYSTORE_B64"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$DIR/bikedate.keystore"
       - name: Compilar
         run: |
           if [ -d BikeDate_Karoo_Carbos ]; then cd BikeDate_Karoo_Carbos; fi

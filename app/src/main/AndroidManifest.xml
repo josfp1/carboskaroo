@@ -17,6 +17,10 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".TapReceiver"
+            android:exported="false" />
+
         <service
             android:name=".CarbosExtension"
             android:exported="true"

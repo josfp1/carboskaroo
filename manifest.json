@@ -2,9 +2,9 @@
   "label": "Bike Date Carbos",
   "packageName": "com.bikedate.carbos",
   "latestApkUrl": "https://github.com/josfp1/carboskaroo/releases/latest/download/app-release.apk",
-  "latestVersion": "1.1",
-  "latestVersionCode": 2,
+  "latestVersion": "1.2",
+  "latestVersionCode": 3,
   "developer": "Bike Date",
   "description": "Campo de reserva de carbohidratos con tomas por botones AXS.",
-  "releaseNotes": "Pantalla de app y manifest para el Karoo."
+  "releaseNotes": "Firma fija para poder actualizar."
 }

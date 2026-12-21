@@ -11,12 +11,21 @@ android {
         applicationId = "com.bikedate.carbos"
         minSdk = 23
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+    // Firma fija (siempre la misma) para que las actualizaciones se instalen encima
+    signingConfigs {
+        create("bikedate") {
+            storeFile = rootProject.file("bikedate.keystore")
+            storePassword = "bikedate"
+            keyAlias = "bikedate"
+            keyPassword = "bikedate"
+        }
     }
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("bikedate")
             isMinifyEnabled = false
         }
     }
