@@ -249,7 +249,7 @@ class PantallaDataType(
                 }, f)
             }
             3 -> {
-                val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = 2f }
+                val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = col; style = Paint.Style.STROKE; strokeWidth = 2f }
                 c.drawCircle(x0 + ih / 2, cy, ih * 0.38f, s)
                 c.drawCircle(x0 + ih / 2, cy, ih * 0.14f, f)
             }
