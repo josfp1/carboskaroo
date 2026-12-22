@@ -2,9 +2,9 @@
   "label": "Bike Date Carbos",
   "packageName": "com.bikedate.carbos",
   "latestApkUrl": "https://github.com/josfp1/carboskaroo/releases/latest/download/app-release.apk",
-  "latestVersion": "1.4",
-  "latestVersionCode": 5,
+  "latestVersion": "1.5",
+  "latestVersionCode": 6,
   "developer": "Bike Date",
   "description": "Campo de reserva de carbohidratos con tomas por botones AXS.",
-  "releaseNotes": "Pantalla Bike Date sin distancia ni tiempo (el Karoo ya los muestra); filas mas grandes."
+  "releaseNotes": "Pantalla Bike Date: la bici se elige primero por el nombre del perfil; arregla la Factor monoplato."
 }

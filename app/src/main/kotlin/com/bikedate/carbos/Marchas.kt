@@ -40,13 +40,17 @@ object Marchas {
     data class Lectura(val plato: Lado = Lado(), val pinon: Lado = Lado(), val perfil: String = "", val tipo: String = "") {
         val bici: Bici?
             get() {
-                val doble = (plato.max ?: 0) >= 2 || plato.marcha != null
+                // 1) el nombre del perfil del Karoo manda (road/gravel/mtgrv...)
+                val nombre = perfil.trim().lowercase()
+                if (nombre.isNotEmpty()) {
+                    BICIS.firstOrNull { b -> b.claves.any { nombre == it } }?.let { return it }
+                    BICIS.firstOrNull { b -> b.claves.any { nombre.contains(it) } }?.let { return it }
+                }
+                // 2) si no, por lo que llega: doble plato solo si el Karoo dice 2 platos o marcha 2
+                val doble = (plato.max ?: 0) >= 2 || (plato.marcha ?: 0) >= 2
                 var c = BICIS.filter { if (doble) it.platos.size >= 2 else it.platos.size == 1 }
                 pinon.max?.let { n -> c.filter { it.cassette.size == n }.takeIf { it.isNotEmpty() }?.let { c = it } }
-                if (c.size <= 1) return c.firstOrNull()
-                val nombre = perfil.trim().lowercase()
-                c.firstOrNull { b -> b.claves.any { nombre == it } }?.let { return it }
-                c.firstOrNull { b -> b.claves.any { nombre.contains(it) } }?.let { return it }
+                if (c.isEmpty()) c = BICIS
                 c.firstOrNull { it.tipo.equals(tipo, ignoreCase = true) }?.let { return it }
                 return c.first()
             }
