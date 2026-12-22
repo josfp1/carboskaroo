@@ -1,0 +1,472 @@
+package com.bikedate.carbos
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.widget.RemoteViews
+import io.hammerhead.karooext.KarooSystemService
+import io.hammerhead.karooext.extension.DataTypeImpl
+import io.hammerhead.karooext.internal.Emitter
+import io.hammerhead.karooext.internal.ViewEmitter
+import io.hammerhead.karooext.models.DataType
+import io.hammerhead.karooext.models.StreamState
+import io.hammerhead.karooext.models.UpdateGraphicConfig
+import io.hammerhead.karooext.models.UserProfile
+import io.hammerhead.karooext.models.ViewConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * "Pantalla Bike Date": un solo campo a pantalla completa (igual que en el Edge 1050,
+ * sin la franja de hora/bateria porque el Karoo ya la lleva).
+ *  FC | Potencia 3 s + W/kg | Cadencia | Pendiente + Velocidad | Distancia + Tiempo |
+ *  Marcha + Relacion | franja de Carbos (comparte el deposito con el campo Carbos).
+ * Tocar la franja de carbos = +20 g.
+ */
+class PantallaDataType(
+    private val karooSystem: KarooSystemService,
+    extension: String,
+) : DataTypeImpl(extension, "pantalla") {
+
+    override fun startStream(emitter: Emitter<StreamState>) {
+        emitter.onNext(StreamState.NotAvailable)
+    }
+
+    /** Ultimos valores recibidos de cada dato */
+    private class Datos {
+        val v = ConcurrentHashMap<String, Double>()
+        @Volatile var marchas = Marchas.Lectura()
+        @Volatile var peso = Cfg.PESO_KG
+        fun get(k: String): Double? = v[k]
+    }
+
+    private val tipos = listOf(
+        DataType.Type.HEART_RATE,
+        DataType.Type.SMOOTHED_3S_AVERAGE_POWER,
+        DataType.Type.CADENCE,
+        DataType.Type.AVERAGE_CADENCE,
+        DataType.Type.MAX_CADENCE,
+        DataType.Type.SPEED,
+        DataType.Type.AVERAGE_SPEED,
+        DataType.Type.DISTANCE,
+        DataType.Type.ELAPSED_TIME,
+        DataType.Type.ELEVATION_GRADE,
+    )
+
+    override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
+        emitter.onNext(UpdateGraphicConfig(showHeader = false))
+        val w = config.viewSize.first.coerceAtLeast(100)
+        val h = config.viewSize.second.coerceAtLeast(100)
+        val franja = (h * 0.058f).toInt().coerceAtLeast(28)
+        val d = if (config.preview) ejemplo() else Datos()
+
+        val scope = CoroutineScope(Dispatchers.IO)
+        if (!config.preview) {
+            for (t in tipos) {
+                scope.launch {
+                    karooSystem.streamDataFlow(t).collect { st ->
+                        val x = (st as? StreamState.Streaming)?.dataPoint?.singleValue
+                        if (x != null) d.v[t] = x else d.v.remove(t)
+                    }
+                }
+            }
+            scope.launch { Marchas.flujo(karooSystem).collect { d.marchas = it } }
+            scope.launch {
+                karooSystem.consumerFlow<UserProfile>().collect { p ->
+                    if (p.weight > 20f) d.peso = p.weight.toDouble()
+                }
+            }
+        }
+        scope.launch {
+            val toque = PendingIntent.getBroadcast(
+                context, 0, Intent(context, TapReceiver::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            while (isActive) {
+                val e = if (config.preview) ejemploCarbos() else CarbosState.estado.value
+                val rv = RemoteViews(context.packageName, R.layout.pantalla_view)
+                rv.setImageViewBitmap(R.id.datos, dibujarDatos(w, h - franja, d))
+                rv.setImageViewBitmap(R.id.franja, dibujarFranja(w, franja, e))
+                // solo la franja de abajo suma carbos
+                rv.setOnClickPendingIntent(R.id.franja, toque)
+                emitter.updateView(rv)
+                delay(1000)
+            }
+        }
+        emitter.setCancellable { scope.cancel() }
+    }
+
+    private fun ejemplo() = Datos().apply {
+        v[DataType.Type.HEART_RATE] = 122.0
+        v[DataType.Type.SMOOTHED_3S_AVERAGE_POWER] = 138.0
+        v[DataType.Type.CADENCE] = 92.0
+        v[DataType.Type.AVERAGE_CADENCE] = 75.0
+        v[DataType.Type.MAX_CADENCE] = 99.0
+        v[DataType.Type.SPEED] = 18.1 / 3.6
+        v[DataType.Type.AVERAGE_SPEED] = 22.4 / 3.6
+        v[DataType.Type.DISTANCE] = 36200.0
+        v[DataType.Type.ELAPSED_TIME] = 5_040_000.0
+        v[DataType.Type.ELEVATION_GRADE] = 4.3
+        marchas = Marchas.Lectura(Marchas.Lado(1, 38, 1), Marchas.Lado(6, 21, 12))
+    }
+
+    private fun ejemploCarbos() = CarbosState.Estado(reserva = 324.0, ritmoQuema = 0.064)
+
+    // ================= Dibujo =================
+
+    private val PAL = intArrayOf(0xFFBFE3F5.toInt(), 0xFFB6EBC0.toInt(), 0xFFFFE866.toInt(), 0xFFFF9F40.toInt(),
+        0xFFE0453A.toInt(), 0xFF6B4226.toInt(), 0xFF8E3FA8.toInt())
+    private val LINEA = 0xFF3355CC.toInt()
+    private val GRIS = 0xFF555555.toInt()
+    private val VERDE = 0xFF1E8E3E.toInt()
+    private val C_AZUL = 0xFF5BB8E8.toInt()
+    private val C_VERDE = 0xFF3DBE5A.toInt()
+    private val C_NARANJA = 0xFFFF9F40.toInt()
+
+    private var tamEtq = 18f
+
+    private fun pintura(tam: Float, color: Int = Color.BLACK, negrita: Boolean = true) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color
+        textSize = tam
+        typeface = if (negrita) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
+
+    private fun relleno(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
+
+    private fun zona(v: Double, lim: IntArray): Int = lim.count { v >= it }
+
+    private fun lin(v: Double) = if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+
+    private fun contraste(c: Int): Int {
+        val l = 0.2126 * lin(Color.red(c) / 255.0) + 0.7152 * lin(Color.green(c) / 255.0) + 0.0722 * lin(Color.blue(c) / 255.0)
+        return if ((l + 0.05) / 0.05 > 1.5 * 1.05 / (l + 0.05)) Color.BLACK else Color.WHITE
+    }
+
+    private fun aclarar(c: Int, f: Float): Int {
+        fun m(x: Int) = (x + (255 - x) * f).toInt()
+        return Color.rgb(m(Color.red(c)), m(Color.green(c)), m(Color.blue(c)))
+    }
+
+    private fun colorRampa(g: Double) = when {
+        g <= -2 -> 0xFF2F80D1.toInt()
+        g < 2 -> 0xFF9E9E9E.toInt()
+        g < 5 -> 0xFF2EA043.toInt()
+        g < 8 -> 0xFFF2C200.toInt()
+        g < 11 -> 0xFFF57C00.toInt()
+        g < 15 -> 0xFFD32F2F.toInt()
+        else -> 0xFF7B1FA2.toInt()
+    }
+
+    private fun f1(v: Double?) = v?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+    private fun n0(v: Double?) = v?.let { Math.round(it).toString() } ?: "--"
+
+    private fun tiempo(ms: Double?): String {
+        if (ms == null) return "--"
+        val s = (ms / 1000).toLong()
+        val hh = s / 3600
+        val mm = (s % 3600) / 60
+        return if (hh > 0) "$hh:${"%02d".format(mm)}" else "$mm:${"%02d".format(s % 60)}"
+    }
+
+    private fun dibujarDatos(w: Int, h: Int, d: Datos): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        val wf = w.toFloat()
+        tamEtq = (h * 0.026f).coerceIn(14f, 26f)
+
+        val pesos = floatArrayOf(108f, 118f, 138f, 118f, 105f, 105f)
+        val total = pesos.sum()
+        val ys = FloatArray(7)
+        var acum = 0f
+        for (i in 0 until 6) { ys[i] = acum * h / total; acum += pesos[i] }
+        ys[6] = h.toFloat()
+        val mitad = wf / 2
+
+        filaFC(c, ys[0], wf, ys[1] - ys[0], d.get(DataType.Type.HEART_RATE))
+        filaPotencia(c, ys[1], wf, ys[2] - ys[1], d.get(DataType.Type.SMOOTHED_3S_AVERAGE_POWER), d.peso)
+        filaCadencia(c, ys[2], wf, ys[3] - ys[2], d)
+        celdaPendiente(c, 0f, ys[3], mitad, ys[4] - ys[3], d.get(DataType.Type.ELEVATION_GRADE))
+        celdaVelocidad(c, mitad, ys[3], wf - mitad, ys[4] - ys[3],
+            d.get(DataType.Type.SPEED)?.times(3.6), d.get(DataType.Type.AVERAGE_SPEED)?.times(3.6))
+        celdaSimple(c, 0f, ys[4], mitad, ys[5] - ys[4], "DISTANCIA", f1(d.get(DataType.Type.DISTANCE)?.div(1000)), "km", "188.8", 0)
+        celdaSimple(c, mitad, ys[4], wf - mitad, ys[5] - ys[4], "TIEMPO", tiempo(d.get(DataType.Type.ELAPSED_TIME)), "", "8:88", 0)
+        celdaMarcha(c, 0f, ys[5], mitad, ys[6] - ys[5], d.marchas)
+        val r = d.marchas.relacion
+        celdaSimple(c, mitad, ys[5], wf - mitad, ys[6] - ys[5], "RELACION",
+            r?.let { String.format(Locale.US, "%.2f", it) } ?: "--", "", "8.88", 3)
+
+        val lp = Paint().apply { color = LINEA; strokeWidth = 2f }
+        for (k in 1 until 6) c.drawLine(0f, ys[k], wf, ys[k], lp)
+        c.drawLine(wf * 0.6f, ys[1], wf * 0.6f, ys[2], lp)
+        c.drawLine(mitad, ys[3], mitad, ys[6], lp)
+        c.drawLine(0f, h - 1f, wf, h - 1f, lp)
+        return bmp
+    }
+
+    /** Etiqueta pequena gris (o del color de contraste). icono: 0 nada, 1 corazon, 2 rayo, 3 rueda, 4 rampa */
+    private fun etiqueta(c: Canvas, x: Float, y: Float, cw: Float, txt: String, icono: Int, color: Int = GRIS): Float {
+        val col = if (color == Color.BLACK) GRIS else color
+        val p = pintura(tamEtq, col)
+        val tw = p.measureText(txt)
+        val ih = tamEtq * 0.75f
+        val gap = if (icono > 0) tamEtq * 0.3f else 0f
+        val iw = if (icono > 0) ih else 0f
+        val x0 = x + (cw - (iw + gap + tw)) / 2
+        val base = y + tamEtq * 1.15f
+        val cy = base - tamEtq * 0.36f
+        val f = relleno(col)
+        when (icono) {
+            1 -> {
+                val r = ih * 0.27f
+                val hx = x0 + ih / 2
+                c.drawCircle(hx - r, cy - r * 0.6f, r, f)
+                c.drawCircle(hx + r, cy - r * 0.6f, r, f)
+                c.drawPath(Path().apply { moveTo(hx - 1.7f * r, cy - r * 0.2f); lineTo(hx + 1.7f * r, cy - r * 0.2f); lineTo(hx, cy + ih * 0.42f); close() }, f)
+            }
+            2 -> {
+                val u = ih / 10f
+                val bx = x0 + ih / 2
+                c.drawPath(Path().apply {
+                    moveTo(bx + 1.5f * u, cy - 5 * u); lineTo(bx - 3 * u, cy + 0.5f * u); lineTo(bx - 0.3f * u, cy + 0.5f * u)
+                    lineTo(bx - 1.5f * u, cy + 5 * u); lineTo(bx + 3 * u, cy - 0.5f * u); lineTo(bx + 0.3f * u, cy - 0.5f * u); close()
+                }, f)
+            }
+            3 -> {
+                val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = 2f }
+                c.drawCircle(x0 + ih / 2, cy, ih * 0.38f, s)
+                c.drawCircle(x0 + ih / 2, cy, ih * 0.14f, f)
+            }
+            4 -> c.drawPath(Path().apply { moveTo(x0, cy + ih / 2); lineTo(x0 + ih, cy + ih / 2); lineTo(x0 + ih, cy - ih / 2); close() }, f)
+        }
+        c.drawText(txt, x0 + iw + gap, base, p)
+        return tamEtq * 1.5f
+    }
+
+    /** Dos barras gruesas en lugar de "--" */
+    private fun guiones(c: Canvas, x0: Float, cy: Float, alto: Float, color: Int) {
+        val bw = alto * 0.42f
+        val bh = max(3f, alto * 0.14f)
+        val gap = alto * 0.11f
+        val f = relleno(color)
+        c.drawRect(x0, cy - bh / 2, x0 + bw, cy + bh / 2, f)
+        c.drawRect(x0 + bw + gap, cy - bh / 2, x0 + 2 * bw + gap, cy + bh / 2, f)
+    }
+
+    /** Numero grande + unidad, centrado (las cifras centradas en vertical) */
+    private fun valor(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, txt: String, unidad: String,
+                      muestra: String, color: Int, barras: Boolean = true) {
+        val up = pintura(tamEtq * 1.15f)
+        val uw = if (unidad.isEmpty()) 0f else up.measureText(unidad) + 4f
+        val np = pintura(ch * 1.05f, color)
+        while ((np.measureText(muestra) > cw * 0.92f - uw || np.textSize * 0.72f > ch * 0.82f) && np.textSize > 10f) np.textSize -= 2f
+        val cifra = np.textSize * 0.72f
+        val base = y + ch / 2 + cifra / 2
+        val sinDato = barras && txt == "--"
+        val nw = if (sinDato) cifra * 0.95f else np.measureText(txt)
+        val x0 = x + (cw - (nw + uw)) / 2
+        if (sinDato) guiones(c, x0, base - cifra / 2, cifra, color) else c.drawText(txt, x0, base, np)
+        if (uw > 0) c.drawText(unidad, x0 + nw + 4f, base, up)
+    }
+
+    private fun celdaSimple(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, etq: String, txt: String,
+                            unidad: String, muestra: String, icono: Int) {
+        val lh = etiqueta(c, x, y, cw, etq, icono)
+        valor(c, x, y + lh, cw, ch - lh, txt, unidad, muestra, Color.BLACK)
+    }
+
+    private fun filaFC(c: Canvas, y: Float, cw: Float, ch: Float, fc: Double?) {
+        val bg = if (fc != null) PAL[min(zona(fc, Cfg.ZONAS_FC), 4)] else Color.WHITE
+        val fg = contraste(bg)
+        c.drawRect(0f, y, cw, y + ch, relleno(bg))
+        val lh = etiqueta(c, 0f, y, cw, "FC", 1, fg)
+        valor(c, 0f, y + lh, cw, ch - lh, n0(fc), "", "188", fg)
+    }
+
+    private fun filaPotencia(c: Canvas, y: Float, cw: Float, ch: Float, pot: Double?, kg: Double) {
+        val bg = if (pot != null) PAL[zona(pot, Cfg.ZONAS_W)] else Color.WHITE
+        val fg = contraste(bg)
+        c.drawRect(0f, y, cw, y + ch, relleno(bg))
+        val w1 = cw * 0.6f
+        val lh = etiqueta(c, 0f, y, w1, "3S POTENCIA", 2, fg)
+        valor(c, 0f, y + lh, w1, ch - lh, n0(pot), "w", "888", fg)
+        etiqueta(c, w1, y, cw - w1, "W/KG", 2, fg)
+        val wkg = pot?.let { String.format(Locale.US, "%.1f", it / kg) } ?: "--"
+        valor(c, w1, y + lh, cw - w1, ch - lh, wkg, "", "8.8", fg)
+    }
+
+    /** Valor mediano (AVG / MAX) con la parte de arriba de las cifras en "arriba" */
+    private fun mini(c: Canvas, xa: Float, arriba: Float, tam: Float, v: Double?, derecha: Boolean) {
+        val p = pintura(tam)
+        val cifra = tam * 0.72f
+        if (v == null) {
+            val wv = cifra * 0.95f
+            guiones(c, if (derecha) xa - wv else xa, arriba + cifra / 2, cifra, Color.BLACK)
+            return
+        }
+        val t = Math.round(v).toString()
+        val x = if (derecha) xa - p.measureText(t) else xa
+        c.drawText(t, x, arriba + cifra, p)
+    }
+
+    private fun filaCadencia(c: Canvas, y: Float, cw: Float, ch: Float, d: Datos) {
+        val cad = d.get(DataType.Type.CADENCE)
+        val m = 10f
+        val barH = max(14f, ch * 0.16f)
+        val barY = y + ch - 6 - barH
+        val enRango = cad != null && cad >= Cfg.CAD_LO && cad <= Cfg.CAD_HI
+        val (estado, colEstado) = when {
+            cad == null -> Pair("", 0xFF999999.toInt())
+            cad < Cfg.CAD_LO -> Pair("BAJA", C_AZUL)
+            cad <= Cfg.CAD_HI -> Pair("OPTIMA", C_VERDE)
+            else -> Pair("ALTA", C_NARANJA)
+        }
+        // AVG / MAX
+        val pe = pintura(tamEtq, GRIS)
+        c.drawText("AVG", m, y + tamEtq * 1.1f, pe)
+        c.drawText("MAX", cw - m - pe.measureText("MAX"), y + tamEtq * 1.1f, pe)
+        val tm = ch * 0.30f
+        mini(c, m, y + tamEtq * 1.5f, tm, d.get(DataType.Type.AVERAGE_CADENCE), false)
+        mini(c, cw - m, y + tamEtq * 1.5f, tm, d.get(DataType.Type.MAX_CADENCE), true)
+        val lado = pintura(tm).measureText("188") + m
+        // CAD / estado
+        val ps = pintura(tamEtq, colEstado)
+        val rowBase = barY - 6
+        c.drawText("CAD", m, rowBase, ps)
+        c.drawText(estado, cw - m - ps.measureText(estado), rowBase, ps)
+        // numero grande
+        valor(c, lado, y, cw - 2 * lado, rowBase - tamEtq - y + tamEtq * 0.6f, n0(cad), "rpm", "188",
+            if (enRango) VERDE else Color.BLACK)
+        // barra
+        val nSeg = 60
+        val gap = 2f
+        val sw = (cw - 2 * m - gap * (nSeg - 1)) / nSeg
+        var xLo = -1f
+        var xHi = -1f
+        for (i in 0 until nSeg) {
+            val v = (i + 0.5) * Cfg.CAD_MAX_BARRA / nSeg
+            val col = if (v < Cfg.CAD_LO) C_AZUL else if (v <= Cfg.CAD_HI) C_VERDE else C_NARANJA
+            val banda = v >= Cfg.CAD_LO && v <= Cfg.CAD_HI
+            val on = cad != null && v <= cad
+            val bx = m + i * (sw + gap)
+            if (banda) { if (xLo < 0) xLo = bx; xHi = bx + sw }
+            val alto = if (banda) (if (on) barH else barH * 0.75f) else (if (on) barH * 0.67f else barH * 0.38f)
+            c.drawRect(bx, barY + barH - alto, bx + sw, barY + barH, relleno(if (on) col else aclarar(col, if (banda) 0.45f else 0.7f)))
+        }
+        if (xLo >= 0) {
+            val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 2.5f }
+            c.drawRoundRect(RectF(xLo - 3, barY - 3, xHi + 3, barY + barH + 2), 3f, 3f, s)
+        }
+    }
+
+    private fun celdaPendiente(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, grade: Double?) {
+        val g = grade ?: 0.0
+        val col = if (grade == null) 0xFFCCCCCC.toInt() else colorRampa(g)
+        val lh = tamEtq * 1.5f
+        val techo = y + lh + 4
+        val base = y + ch * 0.66f
+        val dy = (g / 100.0 * Cfg.EXAGERAR * cw).toFloat()
+        var yL = base + dy / 2
+        var yR = base - dy / 2
+        if (yR < techo) { yL += techo - yR; yR = techo }
+        if (yL < techo) { yR += techo - yL; yL = techo }
+        val yb = y + ch
+        c.save()
+        c.clipRect(x, y, x + cw, yb)
+        c.drawPath(Path().apply { moveTo(x, yL); lineTo(x + cw, yR); lineTo(x + cw, yb); lineTo(x, yb); close() }, relleno(col))
+        c.restore()
+        etiqueta(c, x, y, cw, "PENDIENTE", 4)
+        valor(c, x, y + lh, cw, ch - lh, grade?.let { String.format(Locale.US, "%.1f", it) } ?: "--", "%", "-88.8",
+            Color.BLACK, barras = false)
+    }
+
+    private fun celdaVelocidad(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, vel: Double?, avg: Double?) {
+        val lh = etiqueta(c, x, y, cw, "VELOCIDAD", 0)
+        val af = tamEtq * 1.45f
+        valor(c, x, y + lh, cw, ch - lh - af - 8, f1(vel), "km/h", "88.8", Color.BLACK)
+        val p1 = pintura(tamEtq * 0.95f, GRIS)
+        val p2 = pintura(af)
+        val p3 = pintura(tamEtq * 0.95f)
+        val t1 = "AVG "
+        val t2 = f1(avg)
+        val t3 = " km/h"
+        val tw = p1.measureText(t1) + p2.measureText(t2) + p3.measureText(t3)
+        var xx = x + (cw - tw) / 2
+        val base = y + ch - 8
+        c.drawText(t1, xx, base, p1); xx += p1.measureText(t1)
+        c.drawText(t2, xx, base, p2); xx += p2.measureText(t2)
+        c.drawText(t3, xx, base, p3)
+    }
+
+    private fun celdaMarcha(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, l: Marchas.Lectura) {
+        val lh = etiqueta(c, x, y, cw, "MARCHA", 3)
+        val m = l.pinon.marcha
+        if (m == null) {
+            valor(c, x, y + lh, cw, ch - lh, "--", "", "88", Color.BLACK)
+            return
+        }
+        val n = l.pinon.max ?: l.bici?.cassette?.size
+        val suf = if (n != null) "/$n" else ""
+        val np = pintura((ch - lh) * 1.05f)
+        val sp = pintura(np.textSize * 0.45f)
+        while ((np.measureText("88") + sp.measureText(suf) > cw * 0.92f || np.textSize * 0.72f > (ch - lh) * 0.82f) && np.textSize > 10f) {
+            np.textSize -= 2f
+            sp.textSize = np.textSize * 0.45f
+        }
+        val txt = m.toString()
+        val cifra = np.textSize * 0.72f
+        val base = y + lh + (ch - lh) / 2 + cifra / 2
+        val tw = np.measureText(txt) + sp.measureText(suf)
+        val x0 = x + (cw - tw) / 2
+        c.drawText(txt, x0, base, np)
+        c.drawText(suf, x0 + np.measureText(txt), base, sp)
+    }
+
+    /** Franja de carbos: barra que se vacia (verde > 60 %, naranja >= 30 %, rojo) */
+    fun dibujarFranja(w: Int, h: Int, e: CarbosState.Estado): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(0xFF222222.toInt())
+        val pct = e.pct
+        val col = when {
+            pct > 60 -> 0xFF1E8E3E.toInt()
+            pct >= 30 -> 0xFFF08A00.toInt()
+            else -> 0xFFD93025.toInt()
+        }
+        c.drawRect(0f, 0f, w * pct / 100f, h.toFloat(), relleno(col))
+        val p = pintura(h * 0.58f, Color.WHITE)
+        val base = h / 2f + p.textSize * 0.36f
+        if (SystemClock.elapsedRealtime() < e.avisoHasta) {
+            val t = "+${e.ultimaCantidad} g"
+            c.drawText(t, (w - p.measureText(t)) / 2, base, p)
+            return bmp
+        }
+        c.drawText("CARBOS ${e.reserva.toInt()} g", 12f, base, p)
+        val r = restante(e)
+        c.drawText(r, w - 12f - p.measureText(r), base, p)
+        return bmp
+    }
+
+    private fun restante(e: CarbosState.Estado): String {
+        if (e.ritmoQuema < 0.003) return "--"
+        val min = (e.reserva / e.ritmoQuema / 60.0).toInt()
+        if (min >= 600) return "+10 h"
+        return if (min >= 60) "${min / 60} h ${"%02d".format(min % 60)} min" else "$min min"
+    }
+}

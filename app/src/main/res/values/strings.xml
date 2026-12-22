@@ -6,4 +6,6 @@
     <string name="accion20">Carbos +20 g</string>
     <string name="accion40">Carbos +40 g</string>
     <string name="accion60">Carbos +60 g</string>
+    <string name="pantalla">Pantalla Bike Date</string>
+    <string name="pantalla_description">Pantalla completa: FC, potencia, cadencia, pendiente, velocidad, distancia, tiempo, marcha y carbos</string>
 </resources>

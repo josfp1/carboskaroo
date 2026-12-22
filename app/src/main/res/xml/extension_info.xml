@@ -11,6 +11,13 @@
         icon="@drawable/ic_carbos"
         previewValue="72"
         typeId="carbos" />
+    <DataType
+        description="@string/pantalla_description"
+        displayName="@string/pantalla"
+        graphical="true"
+        icon="@drawable/ic_carbos"
+        previewValue="0"
+        typeId="pantalla" />
     <BonusAction
         actionId="carbos20"
         displayName="@string/accion20" />

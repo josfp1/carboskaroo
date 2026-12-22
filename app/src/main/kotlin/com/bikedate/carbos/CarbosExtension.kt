@@ -24,7 +24,7 @@ class CarbosExtension : KarooExtension("bikedatecarbos", "1.0") {
     @Volatile private var rideState: RideState = RideState.Idle
 
     override val types: List<DataTypeImpl> by lazy {
-        listOf(CarbosDataType(extension))
+        listOf(CarbosDataType(extension), PantallaDataType(karooSystem, extension))
     }
 
     override fun onCreate() {
