@@ -35,8 +35,7 @@ import kotlin.math.min
 /**
  * "Pantalla Bike Date": un solo campo a pantalla completa (igual que en el Edge 1050,
  * sin la franja de hora/bateria porque el Karoo ya la lleva).
- *  FC | Potencia 3 s + W/kg | Cadencia | Pendiente + Velocidad | Distancia + Tiempo |
- *  Marcha + Relacion | franja de Carbos (comparte el deposito con el campo Carbos).
+ *  FC | Potencia 3 s + W/kg | Cadencia | Pendiente + Velocidad | Marcha + Relacion | franja de Carbos (comparte el deposito con el campo Carbos).
  * Tocar la franja de carbos = +20 g.
  */
 class PantallaDataType(
@@ -64,8 +63,6 @@ class PantallaDataType(
         DataType.Type.MAX_CADENCE,
         DataType.Type.SPEED,
         DataType.Type.AVERAGE_SPEED,
-        DataType.Type.DISTANCE,
-        DataType.Type.ELAPSED_TIME,
         DataType.Type.ELEVATION_GRADE,
     )
 
@@ -120,8 +117,6 @@ class PantallaDataType(
         v[DataType.Type.MAX_CADENCE] = 99.0
         v[DataType.Type.SPEED] = 18.1 / 3.6
         v[DataType.Type.AVERAGE_SPEED] = 22.4 / 3.6
-        v[DataType.Type.DISTANCE] = 36200.0
-        v[DataType.Type.ELAPSED_TIME] = 5_040_000.0
         v[DataType.Type.ELEVATION_GRADE] = 4.3
         marchas = Marchas.Lectura(Marchas.Lado(1, 38, 1), Marchas.Lado(6, 21, 12))
     }
@@ -191,12 +186,12 @@ class PantallaDataType(
         val wf = w.toFloat()
         tamEtq = (h * 0.026f).coerceIn(14f, 26f)
 
-        val pesos = floatArrayOf(108f, 118f, 138f, 118f, 105f, 105f)
+        val pesos = floatArrayOf(128f, 136f, 160f, 140f, 124f)
         val total = pesos.sum()
-        val ys = FloatArray(7)
+        val ys = FloatArray(6)
         var acum = 0f
-        for (i in 0 until 6) { ys[i] = acum * h / total; acum += pesos[i] }
-        ys[6] = h.toFloat()
+        for (i in 0 until 5) { ys[i] = acum * h / total; acum += pesos[i] }
+        ys[5] = h.toFloat()
         val mitad = wf / 2
 
         filaFC(c, ys[0], wf, ys[1] - ys[0], d.get(DataType.Type.HEART_RATE))
@@ -205,17 +200,15 @@ class PantallaDataType(
         celdaPendiente(c, 0f, ys[3], mitad, ys[4] - ys[3], d.get(DataType.Type.ELEVATION_GRADE))
         celdaVelocidad(c, mitad, ys[3], wf - mitad, ys[4] - ys[3],
             d.get(DataType.Type.SPEED)?.times(3.6), d.get(DataType.Type.AVERAGE_SPEED)?.times(3.6))
-        celdaSimple(c, 0f, ys[4], mitad, ys[5] - ys[4], "DISTANCIA", f1(d.get(DataType.Type.DISTANCE)?.div(1000)), "km", "188.8", 0)
-        celdaSimple(c, mitad, ys[4], wf - mitad, ys[5] - ys[4], "TIEMPO", tiempo(d.get(DataType.Type.ELAPSED_TIME)), "", "8:88", 0)
-        celdaMarcha(c, 0f, ys[5], mitad, ys[6] - ys[5], d.marchas)
+        celdaMarcha(c, 0f, ys[4], mitad, ys[5] - ys[4], d.marchas)
         val r = d.marchas.relacion
-        celdaSimple(c, mitad, ys[5], wf - mitad, ys[6] - ys[5], "RELACION",
+        celdaSimple(c, mitad, ys[4], wf - mitad, ys[5] - ys[4], "RELACION",
             r?.let { String.format(Locale.US, "%.2f", it) } ?: "--", "", "8.88", 3)
 
         val lp = Paint().apply { color = LINEA; strokeWidth = 2f }
-        for (k in 1 until 6) c.drawLine(0f, ys[k], wf, ys[k], lp)
+        for (k in 1 until 5) c.drawLine(0f, ys[k], wf, ys[k], lp)
         c.drawLine(wf * 0.6f, ys[1], wf * 0.6f, ys[2], lp)
-        c.drawLine(mitad, ys[3], mitad, ys[6], lp)
+        c.drawLine(mitad, ys[3], mitad, ys[5], lp)
         c.drawLine(0f, h - 1f, wf, h - 1f, lp)
         return bmp
     }
