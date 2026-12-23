@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/imagen"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:scaleType="fitXY" />
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/imagen_dia"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="@integer/vis_dia" />
+
+    <ImageView
+        android:id="@+id/imagen_noche"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:visibility="@integer/vis_noche" />
+</FrameLayout>

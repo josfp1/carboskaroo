@@ -60,18 +60,25 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
                 delay(1000)
             }
         }
+        Temas.cargar(context)
         val job = CoroutineScope(Dispatchers.IO).launch {
             combine(CarbosState.estado, reloj) { e, _ -> e }.collect { e ->
                 val estado = if (config.preview) ejemplo() else e
-                val bmp = dibujar(w, h, estado)
                 val rv = RemoteViews(context.packageName, R.layout.carbos_view)
-                rv.setImageViewBitmap(R.id.imagen, bmp)
+                // version de dia y de noche; el Karoo muestra la que toca segun su modo
+                synchronized(this@CarbosDataType) {
+                    tema = Temas.DIA
+                    rv.setImageViewBitmap(R.id.imagen_dia, dibujar(w, h, estado))
+                    tema = Temas.NOCHE
+                    rv.setImageViewBitmap(R.id.imagen_noche, dibujar(w, h, estado))
+                }
                 // Toque sobre el campo = +20 g (si el Karoo pasa el toque a la extension)
                 val toque = PendingIntent.getBroadcast(
                     context, 0, Intent(context, TapReceiver::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                rv.setOnClickPendingIntent(R.id.imagen, toque)
+                rv.setOnClickPendingIntent(R.id.imagen_dia, toque)
+                rv.setOnClickPendingIntent(R.id.imagen_noche, toque)
                 emitter.updateView(rv)
             }
         }
@@ -89,9 +96,10 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
 
     // ---------- Dibujo ----------
 
-    private val negro = Color.BLACK
-    private val gris = 0xFFDDDDDD.toInt()
-    private val grisLinea = 0xFFBBBBBB.toInt()
+    @Volatile private var tema = Temas.DIA
+    private val negro: Int get() = tema.texto
+    private val gris: Int get() = tema.suave
+    private val grisLinea: Int get() = tema.linea
 
     private fun colorAnillo(pct: Int) = when {
         pct > 60 -> 0xFF1E8E3E.toInt()
@@ -103,7 +111,7 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
         this.color = color
         textSize = tam
         textAlign = Paint.Align.CENTER
-        typeface = if (negrita) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = if (negrita) Temas.negrita() else Temas.media()
     }
 
     private fun textoRestante(e: CarbosState.Estado): String {
@@ -124,7 +132,7 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
         val c = Canvas(bmp)
         // esquinas redondeadas como los campos nativos del Karoo
         c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 14f, 14f, Path.Direction.CW) })
-        c.drawColor(Color.WHITE)
+        c.drawColor(tema.fondo)
         if (h >= w * 0.9f) dibujarAlto(c, w.toFloat(), h.toFloat(), e) else dibujarAncho(c, w.toFloat(), h.toFloat(), e)
         if (SystemClock.elapsedRealtime() < e.avisoHasta) dibujarAviso(c, w.toFloat(), h.toFloat(), e.ultimaCantidad)
         return bmp

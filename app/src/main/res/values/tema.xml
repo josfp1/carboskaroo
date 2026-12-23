@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0 = visible, 8 = gone: el Karoo muestra la imagen de dia o la de noche segun su modo -->
+    <integer name="vis_dia">0</integer>
+    <integer name="vis_noche">8</integer>
+</resources>

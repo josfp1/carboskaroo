@@ -2,9 +2,9 @@
   "label": "Bike Date Carbos",
   "packageName": "com.bikedate.carbos",
   "latestApkUrl": "https://github.com/josfp1/carboskaroo/releases/latest/download/app-release.apk",
-  "latestVersion": "1.6",
-  "latestVersionCode": 7,
+  "latestVersion": "1.7",
+  "latestVersionCode": 8,
   "developer": "Bike Date",
   "description": "Campo de reserva de carbohidratos con tomas por botones AXS.",
-  "releaseNotes": "Carbos y Pantalla Bike Date con tarjetas de esquinas redondeadas como los campos nativos."
+  "releaseNotes": "Modo dia/noche como los campos nativos, letra Barlow Semi Condensed y velocidad media mas grande."
 }

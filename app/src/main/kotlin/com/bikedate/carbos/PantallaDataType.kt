@@ -73,6 +73,7 @@ class PantallaDataType(
         val franja = (h * 0.058f).toInt().coerceAtLeast(28)
         val d = if (config.preview) ejemplo() else Datos()
 
+        Temas.cargar(context)
         val scope = CoroutineScope(Dispatchers.IO)
         if (!config.preview) {
             for (t in tipos) {
@@ -98,7 +99,13 @@ class PantallaDataType(
             while (isActive) {
                 val e = if (config.preview) ejemploCarbos() else CarbosState.estado.value
                 val rv = RemoteViews(context.packageName, R.layout.pantalla_view)
-                rv.setImageViewBitmap(R.id.datos, dibujarDatos(w, h - franja, d))
+                // se dibujan las dos versiones; el Karoo muestra la de dia o la de noche segun su modo
+                synchronized(this@PantallaDataType) {
+                    T = Temas.DIA
+                    rv.setImageViewBitmap(R.id.datos_dia, dibujarDatos(w, h - franja, d))
+                    T = Temas.NOCHE
+                    rv.setImageViewBitmap(R.id.datos_noche, dibujarDatos(w, h - franja, d))
+                }
                 rv.setImageViewBitmap(R.id.franja, dibujarFranja(w, franja, e))
                 // solo la franja de abajo suma carbos
                 rv.setOnClickPendingIntent(R.id.franja, toque)
@@ -127,7 +134,7 @@ class PantallaDataType(
 
     private val PAL = intArrayOf(0xFFBFE3F5.toInt(), 0xFFB6EBC0.toInt(), 0xFFFFE866.toInt(), 0xFFFF9F40.toInt(),
         0xFFE0453A.toInt(), 0xFF6B4226.toInt(), 0xFF8E3FA8.toInt())
-    private val GRIS = 0xFF555555.toInt()
+    @Volatile private var T = Temas.DIA
     private val VERDE = 0xFF1E8E3E.toInt()
     private val C_AZUL = 0xFF5BB8E8.toInt()
     private val C_VERDE = 0xFF3DBE5A.toInt()
@@ -148,10 +155,17 @@ class PantallaDataType(
         c.restore()
     }
 
-    private fun pintura(tam: Float, color: Int = Color.BLACK, negrita: Boolean = true) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun pintura(tam: Float, color: Int = T.texto, negrita: Boolean = true) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
         textSize = tam
-        typeface = if (negrita) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        typeface = if (negrita) Temas.negrita() else Temas.media()
+    }
+
+    /** Mezcla el color c con el fondo de la tarjeta (segmentos apagados de la barra) */
+    private fun apagar(c: Int, f: Float): Int {
+        val b = T.fondo
+        fun m(x: Int, y: Int) = (x + (y - x) * f).toInt()
+        return Color.rgb(m(Color.red(c), Color.red(b)), m(Color.green(c), Color.green(b)), m(Color.blue(c), Color.blue(b)))
     }
 
     private fun relleno(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
@@ -209,48 +223,52 @@ class PantallaDataType(
         fun fin(i: Int) = ys[i + 1] - HUECO
 
         val fc = d.get(DataType.Type.HEART_RATE)
-        val bgF = if (fc != null) PAL[min(zona(fc, Cfg.ZONAS_FC), 4)] else Color.WHITE
-        val fgF = contraste(bgF)
+        val bgF = if (fc != null) PAL[min(zona(fc, Cfg.ZONAS_FC), 4)] else T.fondo
+        val fgF = if (fc != null) contraste(bgF) else T.texto
+        val etF = if (fc != null) etiquetaSobre(fgF) else T.etiqueta
         tarjeta(c, 0f, ys[0], wf, fin(0), bgF) { x, y, cw, ch ->
-            val lh = etiqueta(c, x, y, cw, "FC", 1, fgF)
+            val lh = etiqueta(c, x, y, cw, "FC", 1, etF)
             valor(c, x, y + lh, cw, ch - lh, n0(fc), "", "188", fgF)
         }
 
         val pot = d.get(DataType.Type.SMOOTHED_3S_AVERAGE_POWER)
-        val bgP = if (pot != null) PAL[zona(pot, Cfg.ZONAS_W)] else Color.WHITE
-        val fgP = contraste(bgP)
+        val bgP = if (pot != null) PAL[zona(pot, Cfg.ZONAS_W)] else T.fondo
+        val fgP = if (pot != null) contraste(bgP) else T.texto
+        val etP = if (pot != null) etiquetaSobre(fgP) else T.etiqueta
         val corte = wf * 0.6f
         tarjeta(c, 0f, ys[1], corte - g2, fin(1), bgP) { x, y, cw, ch ->
-            val lh = etiqueta(c, x, y, cw, "3S POTENCIA", 2, fgP)
+            val lh = etiqueta(c, x, y, cw, "3S POTENCIA", 2, etP)
             valor(c, x, y + lh, cw, ch - lh, n0(pot), "w", "888", fgP)
         }
         tarjeta(c, corte + g2, ys[1], wf, fin(1), bgP) { x, y, cw, ch ->
-            val lh = etiqueta(c, x, y, cw, "W/KG", 2, fgP)
+            val lh = etiqueta(c, x, y, cw, "W/KG", 2, etP)
             val wkg = pot?.let { String.format(Locale.US, "%.1f", it / d.peso) } ?: "--"
             valor(c, x, y + lh, cw, ch - lh, wkg, "", "8.8", fgP)
         }
 
-        tarjeta(c, 0f, ys[2], wf, fin(2), Color.WHITE) { _, y, cw, ch -> filaCadencia(c, y, cw, ch, d) }
+        tarjeta(c, 0f, ys[2], wf, fin(2), T.fondo) { _, y, cw, ch -> filaCadencia(c, y, cw, ch, d) }
 
-        tarjeta(c, 0f, ys[3], mitad - g2, fin(3), Color.WHITE) { x, y, cw, ch ->
+        tarjeta(c, 0f, ys[3], mitad - g2, fin(3), T.fondo) { x, y, cw, ch ->
             celdaPendiente(c, x, y, cw, ch, d.get(DataType.Type.ELEVATION_GRADE))
         }
-        tarjeta(c, mitad + g2, ys[3], wf, fin(3), Color.WHITE) { x, y, cw, ch ->
+        tarjeta(c, mitad + g2, ys[3], wf, fin(3), T.fondo) { x, y, cw, ch ->
             celdaVelocidad(c, x, y, cw, ch,
                 d.get(DataType.Type.SPEED)?.times(3.6), d.get(DataType.Type.AVERAGE_SPEED)?.times(3.6))
         }
 
-        tarjeta(c, 0f, ys[4], mitad - g2, fin(4), Color.WHITE) { x, y, cw, ch -> celdaMarcha(c, x, y, cw, ch, d.marchas) }
+        tarjeta(c, 0f, ys[4], mitad - g2, fin(4), T.fondo) { x, y, cw, ch -> celdaMarcha(c, x, y, cw, ch, d.marchas) }
         val r = d.marchas.relacion
-        tarjeta(c, mitad + g2, ys[4], wf, fin(4), Color.WHITE) { x, y, cw, ch ->
+        tarjeta(c, mitad + g2, ys[4], wf, fin(4), T.fondo) { x, y, cw, ch ->
             celdaSimple(c, x, y, cw, ch, "RELACION", r?.let { String.format(Locale.US, "%.2f", it) } ?: "--", "", "8.88", 3)
         }
         return bmp
     }
 
     /** Etiqueta pequena gris (o del color de contraste). icono: 0 nada, 1 corazon, 2 rayo, 3 rueda, 4 rampa */
-    private fun etiqueta(c: Canvas, x: Float, y: Float, cw: Float, txt: String, icono: Int, color: Int = GRIS): Float {
-        val col = if (color == Color.BLACK) GRIS else color
+    private fun etiquetaSobre(fg: Int) = if (fg == Color.BLACK) 0xFF333333.toInt() else Color.WHITE
+
+    private fun etiqueta(c: Canvas, x: Float, y: Float, cw: Float, txt: String, icono: Int, color: Int = T.etiqueta): Float {
+        val col = color
         val p = pintura(tamEtq, col)
         val tw = p.measureText(txt)
         val ih = tamEtq * 0.75f
@@ -300,7 +318,7 @@ class PantallaDataType(
     /** Numero grande + unidad, centrado (las cifras centradas en vertical) */
     private fun valor(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, txt: String, unidad: String,
                       muestra: String, color: Int, barras: Boolean = true) {
-        val up = pintura(tamEtq * 1.15f)
+        val up = pintura(tamEtq * 1.15f, color)
         val uw = if (unidad.isEmpty()) 0f else up.measureText(unidad) + 4f
         val np = pintura(ch * 1.05f, color)
         while ((np.measureText(muestra) > cw * 0.92f - uw || np.textSize * 0.72f > ch * 0.82f) && np.textSize > 10f) np.textSize -= 2f
@@ -316,7 +334,7 @@ class PantallaDataType(
     private fun celdaSimple(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, etq: String, txt: String,
                             unidad: String, muestra: String, icono: Int) {
         val lh = etiqueta(c, x, y, cw, etq, icono)
-        valor(c, x, y + lh, cw, ch - lh, txt, unidad, muestra, Color.BLACK)
+        valor(c, x, y + lh, cw, ch - lh, txt, unidad, muestra, T.texto)
     }
 
     /** Valor mediano (AVG / MAX) con la parte de arriba de las cifras en "arriba" */
@@ -325,7 +343,7 @@ class PantallaDataType(
         val cifra = tam * 0.72f
         if (v == null) {
             val wv = cifra * 0.95f
-            guiones(c, if (derecha) xa - wv else xa, arriba + cifra / 2, cifra, Color.BLACK)
+            guiones(c, if (derecha) xa - wv else xa, arriba + cifra / 2, cifra, T.texto)
             return
         }
         val t = Math.round(v).toString()
@@ -346,7 +364,7 @@ class PantallaDataType(
             else -> Pair("ALTA", C_NARANJA)
         }
         // AVG / MAX
-        val pe = pintura(tamEtq, GRIS)
+        val pe = pintura(tamEtq, T.etiqueta)
         c.drawText("AVG", m, y + tamEtq * 1.1f, pe)
         c.drawText("MAX", cw - m - pe.measureText("MAX"), y + tamEtq * 1.1f, pe)
         val tm = ch * 0.30f
@@ -360,7 +378,7 @@ class PantallaDataType(
         c.drawText(estado, cw - m - ps.measureText(estado), rowBase, ps)
         // numero grande
         valor(c, lado, y, cw - 2 * lado, rowBase - tamEtq - y + tamEtq * 0.6f, n0(cad), "rpm", "188",
-            if (enRango) VERDE else Color.BLACK)
+            if (enRango) (if (T.noche) C_VERDE else VERDE) else T.texto)
         // barra
         val nSeg = 60
         val gap = 2f
@@ -375,17 +393,17 @@ class PantallaDataType(
             val bx = m + i * (sw + gap)
             if (banda) { if (xLo < 0) xLo = bx; xHi = bx + sw }
             val alto = if (banda) (if (on) barH else barH * 0.75f) else (if (on) barH * 0.67f else barH * 0.38f)
-            c.drawRect(bx, barY + barH - alto, bx + sw, barY + barH, relleno(if (on) col else aclarar(col, if (banda) 0.45f else 0.7f)))
+            c.drawRect(bx, barY + barH - alto, bx + sw, barY + barH, relleno(if (on) col else apagar(col, if (banda) 0.45f else 0.7f)))
         }
         if (xLo >= 0) {
-            val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 2.5f }
+            val s = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = T.texto; style = Paint.Style.STROKE; strokeWidth = 2.5f }
             c.drawRoundRect(RectF(xLo - 3, barY - 3, xHi + 3, barY + barH + 2), 3f, 3f, s)
         }
     }
 
     private fun celdaPendiente(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, grade: Double?) {
         val g = grade ?: 0.0
-        val col = if (grade == null) 0xFFCCCCCC.toInt() else colorRampa(g)
+        val col = if (grade == null) T.suave else colorRampa(g)
         val lh = tamEtq * 1.5f
         val techo = y + lh + 4
         val base = y + ch * 0.66f
@@ -401,16 +419,16 @@ class PantallaDataType(
         c.restore()
         etiqueta(c, x, y, cw, "PENDIENTE", 4)
         valor(c, x, y + lh, cw, ch - lh, grade?.let { String.format(Locale.US, "%.1f", it) } ?: "--", "%", "-88.8",
-            Color.BLACK, barras = false)
+            T.texto, barras = false)
     }
 
     private fun celdaVelocidad(c: Canvas, x: Float, y: Float, cw: Float, ch: Float, vel: Double?, avg: Double?) {
         val lh = etiqueta(c, x, y, cw, "VELOCIDAD", 0)
-        val af = tamEtq * 1.45f
-        valor(c, x, y + lh, cw, ch - lh - af - 8, f1(vel), "km/h", "88.8", Color.BLACK)
-        val p1 = pintura(tamEtq * 0.95f, GRIS)
+        val af = tamEtq * 2.1f
+        valor(c, x, y + lh, cw, ch - lh - af * 0.8f - 8, f1(vel), "km/h", "88.8", T.texto)
+        val p1 = pintura(tamEtq * 1.1f, T.etiqueta)
         val p2 = pintura(af)
-        val p3 = pintura(tamEtq * 0.95f)
+        val p3 = pintura(tamEtq * 1.1f)
         val t1 = "AVG "
         val t2 = f1(avg)
         val t3 = " km/h"
@@ -426,7 +444,7 @@ class PantallaDataType(
         val lh = etiqueta(c, x, y, cw, "MARCHA", 3)
         val m = l.pinon.marcha
         if (m == null) {
-            valor(c, x, y + lh, cw, ch - lh, "--", "", "88", Color.BLACK)
+            valor(c, x, y + lh, cw, ch - lh, "--", "", "88", T.texto)
             return
         }
         val n = l.pinon.max ?: l.bici?.cassette?.size
