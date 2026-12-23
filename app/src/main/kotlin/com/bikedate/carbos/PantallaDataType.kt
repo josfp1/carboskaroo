@@ -151,6 +151,7 @@ class PantallaDataType(
         c.drawColor(bg)
         cuerpo(r.left, r.top, r.width(), r.height())
         c.restore()
+        Temas.borde(c, r, RADIO, T)
     }
 
     private fun pintura(tam: Float, color: Int = T.texto, negrita: Boolean = true) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -132,6 +132,7 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
         c.drawColor(tema.fondo)
         if (h >= w * 0.9f) dibujarAlto(c, w.toFloat(), h.toFloat(), e) else dibujarAncho(c, w.toFloat(), h.toFloat(), e)
         if (SystemClock.elapsedRealtime() < e.avisoHasta) dibujarAviso(c, w.toFloat(), h.toFloat(), e.ultimaCantidad)
+        Temas.borde(c, RectF(0f, 0f, w.toFloat(), h.toFloat()), 14f, tema)
         return bmp
     }
 

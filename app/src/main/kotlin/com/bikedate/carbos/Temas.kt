@@ -13,10 +13,11 @@ data class Tema(
     val suave: Int,
     val linea: Int,
     val noche: Boolean,
+    val borde: Int = 0,          // 0 = sin borde
 )
 
 object Temas {
-    val DIA = Tema(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF555555.toInt(), 0xFFDDDDDD.toInt(), 0xFFBBBBBB.toInt(), false)
+    val DIA = Tema(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF555555.toInt(), 0xFFDDDDDD.toInt(), 0xFFBBBBBB.toInt(), false, 0xFFB4B8C6.toInt())
     val NOCHE = Tema(0xFF1E1F2E.toInt(), 0xFFFFFFFF.toInt(), 0xFFB8B8C8.toInt(), 0xFF3A3B4C.toInt(), 0xFF4A4B5C.toInt(), true)
 
     @Volatile private var bold: Typeface? = null
@@ -46,6 +47,17 @@ object Temas {
     }
 
     fun de(ctx: Context): Tema = if (esNoche(ctx)) NOCHE else DIA
+
+    /** Borde fino de la tarjeta (en modo dia, como los campos nativos) */
+    fun borde(c: android.graphics.Canvas, r: android.graphics.RectF, radio: Float, t: Tema) {
+        if (t.borde == 0) return
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = t.borde
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        c.drawRoundRect(android.graphics.RectF(r.left + 1f, r.top + 1f, r.right - 1f, r.bottom - 1f), radio, radio, p)
+    }
 
     fun negrita(): Typeface = bold ?: Typeface.DEFAULT_BOLD
     fun media(): Typeface = semi ?: Typeface.DEFAULT
