@@ -4,25 +4,12 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <FrameLayout
+    <ImageView
+        android:id="@+id/datos"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <ImageView
-            android:id="@+id/datos_dia"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitXY"
-            android:visibility="@integer/vis_dia" />
-
-        <ImageView
-            android:id="@+id/datos_noche"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitXY"
-            android:visibility="@integer/vis_noche" />
-    </FrameLayout>
+        android:layout_weight="1"
+        android:scaleType="fitXY" />
 
     <ImageView
         android:id="@+id/franja"

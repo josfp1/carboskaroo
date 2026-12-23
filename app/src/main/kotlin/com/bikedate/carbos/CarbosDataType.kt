@@ -65,20 +65,17 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
             combine(CarbosState.estado, reloj) { e, _ -> e }.collect { e ->
                 val estado = if (config.preview) ejemplo() else e
                 val rv = RemoteViews(context.packageName, R.layout.carbos_view)
-                // version de dia y de noche; el Karoo muestra la que toca segun su modo
+                // modo dia / noche del Karoo
                 synchronized(this@CarbosDataType) {
-                    tema = Temas.DIA
-                    rv.setImageViewBitmap(R.id.imagen_dia, dibujar(w, h, estado))
-                    tema = Temas.NOCHE
-                    rv.setImageViewBitmap(R.id.imagen_noche, dibujar(w, h, estado))
+                    tema = Temas.de(context)
+                    rv.setImageViewBitmap(R.id.imagen, dibujar(w, h, estado))
                 }
                 // Toque sobre el campo = +20 g (si el Karoo pasa el toque a la extension)
                 val toque = PendingIntent.getBroadcast(
                     context, 0, Intent(context, TapReceiver::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                rv.setOnClickPendingIntent(R.id.imagen_dia, toque)
-                rv.setOnClickPendingIntent(R.id.imagen_noche, toque)
+                rv.setOnClickPendingIntent(R.id.imagen, toque)
                 emitter.updateView(rv)
             }
         }

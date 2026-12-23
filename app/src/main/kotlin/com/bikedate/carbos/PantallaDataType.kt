@@ -99,12 +99,10 @@ class PantallaDataType(
             while (isActive) {
                 val e = if (config.preview) ejemploCarbos() else CarbosState.estado.value
                 val rv = RemoteViews(context.packageName, R.layout.pantalla_view)
-                // se dibujan las dos versiones; el Karoo muestra la de dia o la de noche segun su modo
+                // modo dia / noche del Karoo
                 synchronized(this@PantallaDataType) {
-                    T = Temas.DIA
-                    rv.setImageViewBitmap(R.id.datos_dia, dibujarDatos(w, h - franja, d))
-                    T = Temas.NOCHE
-                    rv.setImageViewBitmap(R.id.datos_noche, dibujarDatos(w, h - franja, d))
+                    T = Temas.de(context)
+                    rv.setImageViewBitmap(R.id.datos, dibujarDatos(w, h - franja, d))
                 }
                 rv.setImageViewBitmap(R.id.franja, dibujarFranja(w, franja, e))
                 // solo la franja de abajo suma carbos

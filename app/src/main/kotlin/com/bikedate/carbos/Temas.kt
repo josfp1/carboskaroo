@@ -1,6 +1,8 @@
 package com.bikedate.carbos
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Typeface
 
 /** Colores de dia y de noche (como los campos nativos del Karoo) y la letra Barlow Semi Condensed. */
@@ -30,6 +32,20 @@ object Temas {
             semi = Typeface.DEFAULT
         }
     }
+
+    /** Modo noche del Karoo (configuracion de Android o ajuste de modo oscuro del sistema) */
+    fun esNoche(ctx: Context): Boolean {
+        try {
+            val cfg = ctx.applicationContext.resources.configuration
+            if ((cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) return true
+            val um = ctx.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            if (um?.nightMode == UiModeManager.MODE_NIGHT_YES) return true
+        } catch (e: Exception) {
+        }
+        return false
+    }
+
+    fun de(ctx: Context): Tema = if (esNoche(ctx)) NOCHE else DIA
 
     fun negrita(): Typeface = bold ?: Typeface.DEFAULT_BOLD
     fun media(): Typeface = semi ?: Typeface.DEFAULT
