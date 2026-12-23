@@ -103,8 +103,8 @@ class PantallaDataType(
                 synchronized(this@PantallaDataType) {
                     T = Temas.de(context)
                     rv.setImageViewBitmap(R.id.datos, dibujarDatos(w, h - franja, d))
+                    rv.setImageViewBitmap(R.id.franja, dibujarFranja(w, franja, e))
                 }
-                rv.setImageViewBitmap(R.id.franja, dibujarFranja(w, franja, e))
                 // solo la franja de abajo suma carbos
                 rv.setOnClickPendingIntent(R.id.franja, toque)
                 emitter.updateView(rv)
@@ -213,6 +213,13 @@ class PantallaDataType(
         // tarjetas redondeadas como los campos nativos; el hueco queda transparente
         val pesos = floatArrayOf(128f, 136f, 160f, 140f, 124f)
         val total = pesos.sum()
+        // fondo entre tarjetas (gris como la pagina del Karoo); esquinas de arriba redondeadas
+        c.save()
+        c.clipPath(Path().apply {
+            addRoundRect(RectF(0f, 0f, wf, h.toFloat()), floatArrayOf(RADIO, RADIO, RADIO, RADIO, 0f, 0f, 0f, 0f), Path.Direction.CW)
+        })
+        c.drawColor(T.hueco)
+        c.restore()
         val ys = FloatArray(6)
         var acum = 0f
         for (i in 0 until 5) { ys[i] = acum * h / total; acum += pesos[i] }
@@ -467,7 +474,14 @@ class PantallaDataType(
     fun dibujarFranja(w: Int, h: Int, e: CarbosState.Estado): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), RADIO, RADIO, Path.Direction.CW) })
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        // fondo gris con las esquinas de abajo redondeadas, y dentro la barra redondeada
+        c.clipPath(Path().apply {
+            addRoundRect(RectF(0f, 0f, wf, hf), floatArrayOf(0f, 0f, 0f, 0f, RADIO, RADIO, RADIO, RADIO), Path.Direction.CW)
+        })
+        c.drawColor(T.hueco)
+        c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, wf, hf), RADIO, RADIO, Path.Direction.CW) })
         c.drawColor(0xFF222222.toInt())
         val pct = e.pct
         val col = when {

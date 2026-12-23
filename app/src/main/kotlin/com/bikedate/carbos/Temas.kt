@@ -14,11 +14,12 @@ data class Tema(
     val linea: Int,
     val noche: Boolean,
     val borde: Int = 0,          // 0 = sin borde
+    val hueco: Int = 0,          // fondo entre tarjetas (como el fondo de pagina del Karoo)
 )
 
 object Temas {
-    val DIA = Tema(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF555555.toInt(), 0xFFDDDDDD.toInt(), 0xFFBBBBBB.toInt(), false, 0xFFB4B8C6.toInt())
-    val NOCHE = Tema(0xFF1E1F2E.toInt(), 0xFFFFFFFF.toInt(), 0xFFB8B8C8.toInt(), 0xFF3A3B4C.toInt(), 0xFF4A4B5C.toInt(), true)
+    val DIA = Tema(0xFFFFFFFF.toInt(), 0xFF000000.toInt(), 0xFF555555.toInt(), 0xFFDDDDDD.toInt(), 0xFFBBBBBB.toInt(), false, 0xFFB4B8C6.toInt(), 0xFFE2E3EA.toInt())
+    val NOCHE = Tema(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0xFFB8B8C8.toInt(), 0xFF333338.toInt(), 0xFF444449.toInt(), true, 0xFF6E6E78.toInt(), 0xFF2E2E33.toInt())
 
     @Volatile private var bold: Typeface? = null
     @Volatile private var semi: Typeface? = null
