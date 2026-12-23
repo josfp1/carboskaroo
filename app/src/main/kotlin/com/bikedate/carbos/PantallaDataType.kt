@@ -127,7 +127,6 @@ class PantallaDataType(
 
     private val PAL = intArrayOf(0xFFBFE3F5.toInt(), 0xFFB6EBC0.toInt(), 0xFFFFE866.toInt(), 0xFFFF9F40.toInt(),
         0xFFE0453A.toInt(), 0xFF6B4226.toInt(), 0xFF8E3FA8.toInt())
-    private val LINEA = 0xFF3355CC.toInt()
     private val GRIS = 0xFF555555.toInt()
     private val VERDE = 0xFF1E8E3E.toInt()
     private val C_AZUL = 0xFF5BB8E8.toInt()
@@ -135,6 +134,19 @@ class PantallaDataType(
     private val C_NARANJA = 0xFFFF9F40.toInt()
 
     private var tamEtq = 18f
+    private val RADIO = 14f
+    private val HUECO = 6f
+
+    /** Tarjeta con esquinas redondeadas: rellena el fondo y dibuja el contenido recortado */
+    private inline fun tarjeta(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, bg: Int,
+                               cuerpo: (Float, Float, Float, Float) -> Unit) {
+        val r = RectF(x0, y0, x1, y1)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(r, RADIO, RADIO, Path.Direction.CW) })
+        c.drawColor(bg)
+        cuerpo(r.left, r.top, r.width(), r.height())
+        c.restore()
+    }
 
     private fun pintura(tam: Float, color: Int = Color.BLACK, negrita: Boolean = true) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color
@@ -182,10 +194,10 @@ class PantallaDataType(
     private fun dibujarDatos(w: Int, h: Int, d: Datos): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawColor(Color.WHITE)
         val wf = w.toFloat()
         tamEtq = (h * 0.026f).coerceIn(14f, 26f)
 
+        // tarjetas redondeadas como los campos nativos; el hueco queda transparente
         val pesos = floatArrayOf(128f, 136f, 160f, 140f, 124f)
         val total = pesos.sum()
         val ys = FloatArray(6)
@@ -193,23 +205,46 @@ class PantallaDataType(
         for (i in 0 until 5) { ys[i] = acum * h / total; acum += pesos[i] }
         ys[5] = h.toFloat()
         val mitad = wf / 2
+        val g2 = HUECO / 2
+        fun fin(i: Int) = ys[i + 1] - HUECO
 
-        filaFC(c, ys[0], wf, ys[1] - ys[0], d.get(DataType.Type.HEART_RATE))
-        filaPotencia(c, ys[1], wf, ys[2] - ys[1], d.get(DataType.Type.SMOOTHED_3S_AVERAGE_POWER), d.peso)
-        filaCadencia(c, ys[2], wf, ys[3] - ys[2], d)
-        celdaPendiente(c, 0f, ys[3], mitad, ys[4] - ys[3], d.get(DataType.Type.ELEVATION_GRADE))
-        celdaVelocidad(c, mitad, ys[3], wf - mitad, ys[4] - ys[3],
-            d.get(DataType.Type.SPEED)?.times(3.6), d.get(DataType.Type.AVERAGE_SPEED)?.times(3.6))
-        celdaMarcha(c, 0f, ys[4], mitad, ys[5] - ys[4], d.marchas)
+        val fc = d.get(DataType.Type.HEART_RATE)
+        val bgF = if (fc != null) PAL[min(zona(fc, Cfg.ZONAS_FC), 4)] else Color.WHITE
+        val fgF = contraste(bgF)
+        tarjeta(c, 0f, ys[0], wf, fin(0), bgF) { x, y, cw, ch ->
+            val lh = etiqueta(c, x, y, cw, "FC", 1, fgF)
+            valor(c, x, y + lh, cw, ch - lh, n0(fc), "", "188", fgF)
+        }
+
+        val pot = d.get(DataType.Type.SMOOTHED_3S_AVERAGE_POWER)
+        val bgP = if (pot != null) PAL[zona(pot, Cfg.ZONAS_W)] else Color.WHITE
+        val fgP = contraste(bgP)
+        val corte = wf * 0.6f
+        tarjeta(c, 0f, ys[1], corte - g2, fin(1), bgP) { x, y, cw, ch ->
+            val lh = etiqueta(c, x, y, cw, "3S POTENCIA", 2, fgP)
+            valor(c, x, y + lh, cw, ch - lh, n0(pot), "w", "888", fgP)
+        }
+        tarjeta(c, corte + g2, ys[1], wf, fin(1), bgP) { x, y, cw, ch ->
+            val lh = etiqueta(c, x, y, cw, "W/KG", 2, fgP)
+            val wkg = pot?.let { String.format(Locale.US, "%.1f", it / d.peso) } ?: "--"
+            valor(c, x, y + lh, cw, ch - lh, wkg, "", "8.8", fgP)
+        }
+
+        tarjeta(c, 0f, ys[2], wf, fin(2), Color.WHITE) { _, y, cw, ch -> filaCadencia(c, y, cw, ch, d) }
+
+        tarjeta(c, 0f, ys[3], mitad - g2, fin(3), Color.WHITE) { x, y, cw, ch ->
+            celdaPendiente(c, x, y, cw, ch, d.get(DataType.Type.ELEVATION_GRADE))
+        }
+        tarjeta(c, mitad + g2, ys[3], wf, fin(3), Color.WHITE) { x, y, cw, ch ->
+            celdaVelocidad(c, x, y, cw, ch,
+                d.get(DataType.Type.SPEED)?.times(3.6), d.get(DataType.Type.AVERAGE_SPEED)?.times(3.6))
+        }
+
+        tarjeta(c, 0f, ys[4], mitad - g2, fin(4), Color.WHITE) { x, y, cw, ch -> celdaMarcha(c, x, y, cw, ch, d.marchas) }
         val r = d.marchas.relacion
-        celdaSimple(c, mitad, ys[4], wf - mitad, ys[5] - ys[4], "RELACION",
-            r?.let { String.format(Locale.US, "%.2f", it) } ?: "--", "", "8.88", 3)
-
-        val lp = Paint().apply { color = LINEA; strokeWidth = 2f }
-        for (k in 1 until 5) c.drawLine(0f, ys[k], wf, ys[k], lp)
-        c.drawLine(wf * 0.6f, ys[1], wf * 0.6f, ys[2], lp)
-        c.drawLine(mitad, ys[3], mitad, ys[5], lp)
-        c.drawLine(0f, h - 1f, wf, h - 1f, lp)
+        tarjeta(c, mitad + g2, ys[4], wf, fin(4), Color.WHITE) { x, y, cw, ch ->
+            celdaSimple(c, x, y, cw, ch, "RELACION", r?.let { String.format(Locale.US, "%.2f", it) } ?: "--", "", "8.88", 3)
+        }
         return bmp
     }
 
@@ -282,26 +317,6 @@ class PantallaDataType(
                             unidad: String, muestra: String, icono: Int) {
         val lh = etiqueta(c, x, y, cw, etq, icono)
         valor(c, x, y + lh, cw, ch - lh, txt, unidad, muestra, Color.BLACK)
-    }
-
-    private fun filaFC(c: Canvas, y: Float, cw: Float, ch: Float, fc: Double?) {
-        val bg = if (fc != null) PAL[min(zona(fc, Cfg.ZONAS_FC), 4)] else Color.WHITE
-        val fg = contraste(bg)
-        c.drawRect(0f, y, cw, y + ch, relleno(bg))
-        val lh = etiqueta(c, 0f, y, cw, "FC", 1, fg)
-        valor(c, 0f, y + lh, cw, ch - lh, n0(fc), "", "188", fg)
-    }
-
-    private fun filaPotencia(c: Canvas, y: Float, cw: Float, ch: Float, pot: Double?, kg: Double) {
-        val bg = if (pot != null) PAL[zona(pot, Cfg.ZONAS_W)] else Color.WHITE
-        val fg = contraste(bg)
-        c.drawRect(0f, y, cw, y + ch, relleno(bg))
-        val w1 = cw * 0.6f
-        val lh = etiqueta(c, 0f, y, w1, "3S POTENCIA", 2, fg)
-        valor(c, 0f, y + lh, w1, ch - lh, n0(pot), "w", "888", fg)
-        etiqueta(c, w1, y, cw - w1, "W/KG", 2, fg)
-        val wkg = pot?.let { String.format(Locale.US, "%.1f", it / kg) } ?: "--"
-        valor(c, w1, y + lh, cw - w1, ch - lh, wkg, "", "8.8", fg)
     }
 
     /** Valor mediano (AVG / MAX) con la parte de arriba de las cifras en "arriba" */
@@ -435,6 +450,7 @@ class PantallaDataType(
     fun dibujarFranja(w: Int, h: Int, e: CarbosState.Estado): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), RADIO, RADIO, Path.Direction.CW) })
         c.drawColor(0xFF222222.toInt())
         val pct = e.pct
         val col = when {
