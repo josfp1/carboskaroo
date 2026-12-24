@@ -454,7 +454,7 @@ class PantallaDataType(
             return
         }
         val n = l.pinon.max ?: l.bici?.cassette?.size
-        val suf = if (n != null) "/$n" else ""
+        val suf = ""   // solo el numero de la marcha
         val np = pintura((ch - lh) * 1.05f)
         val sp = pintura(np.textSize * 0.45f)
         while ((np.measureText("88") + sp.measureText(suf) > cw * 0.92f || np.textSize * 0.72f > (ch - lh) * 0.82f) && np.textSize > 10f) {
