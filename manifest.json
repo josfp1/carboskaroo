@@ -2,9 +2,9 @@
   "label": "Bike Date Carbos",
   "packageName": "com.bikedate.carbos",
   "latestApkUrl": "https://github.com/josfp1/carboskaroo/releases/latest/download/app-release.apk",
-  "latestVersion": "2.1",
-  "latestVersionCode": 12,
+  "latestVersion": "2.2",
+  "latestVersionCode": 13,
   "developer": "Bike Date",
   "description": "Campo de reserva de carbohidratos con tomas por botones AXS.",
-  "releaseNotes": "Pantalla: la marcha muestra solo su numero."
+  "releaseNotes": "Carbos con el nuevo diseno: tiempo y km restantes, anillo centrado y 4 datos en tarjetas."
 }

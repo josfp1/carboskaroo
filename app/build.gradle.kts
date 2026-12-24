@@ -11,8 +11,8 @@ android {
         applicationId = "com.bikedate.carbos"
         minSdk = 23
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.1"
+        versionCode = 13
+        versionName = "2.2"
     }
     // Firma fija (siempre la misma) para que las actualizaciones se instalen encima
     signingConfigs {

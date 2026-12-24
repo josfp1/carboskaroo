@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.widget.RemoteViews
+import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.Emitter
 import io.hammerhead.karooext.internal.ViewEmitter
@@ -22,17 +23,21 @@ import io.hammerhead.karooext.models.UpdateGraphicConfig
 import io.hammerhead.karooext.models.ViewConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Campo grafico "Carbos": anillo de reserva (verde > 60 %, naranja 30-60 %, rojo < 30 %),
  * tiempo restante y 4 datos (comido, ritmo g/h, quemado, ultima toma).
  */
-class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
+class CarbosDataType(extension: String, private val karooSystem: KarooSystemService? = null) : DataTypeImpl(extension, "carbos") {
+
+    @Volatile private var velMedia: Double? = null
 
     // Valor numerico (% de reserva), por si se quiere usar en otro sitio
     override fun startStream(emitter: Emitter<StreamState>) {
@@ -61,7 +66,13 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
             }
         }
         Temas.cargar(context)
-        val job = CoroutineScope(Dispatchers.IO).launch {
+        val scope = CoroutineScope(Dispatchers.IO)
+        scope.launch {
+            karooSystem?.streamDataFlow(DataType.Type.AVERAGE_SPEED)?.collect { st ->
+                velMedia = (st as? StreamState.Streaming)?.dataPoint?.singleValue?.times(3.6)
+            }
+        }
+        val job = scope.launch {
             combine(CarbosState.estado, reloj) { e, _ -> e }.collect { e ->
                 val estado = if (config.preview) ejemplo() else e
                 val rv = RemoteViews(context.packageName, R.layout.carbos_view)
@@ -79,7 +90,7 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
                 emitter.updateView(rv)
             }
         }
-        emitter.setCancellable { job.cancel() }
+        emitter.setCancellable { job.cancel(); scope.cancel() }
     }
 
     private fun ejemplo() = CarbosState.Estado(
@@ -130,9 +141,10 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
         // esquinas redondeadas como los campos nativos del Karoo
         c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 14f, 14f, Path.Direction.CW) })
         c.drawColor(tema.fondo)
-        if (h >= w * 0.9f) dibujarAlto(c, w.toFloat(), h.toFloat(), e) else dibujarAncho(c, w.toFloat(), h.toFloat(), e)
+        val alto = h >= w * 0.9f
+        if (alto) dibujarAlto(c, w.toFloat(), h.toFloat(), e) else dibujarAncho(c, w.toFloat(), h.toFloat(), e)
         if (SystemClock.elapsedRealtime() < e.avisoHasta) dibujarAviso(c, w.toFloat(), h.toFloat(), e.ultimaCantidad)
-        Temas.borde(c, RectF(0f, 0f, w.toFloat(), h.toFloat()), 14f, tema)
+        if (!alto) Temas.borde(c, RectF(0f, 0f, w.toFloat(), h.toFloat()), 14f, tema)
         return bmp
     }
 
@@ -166,26 +178,114 @@ class CarbosDataType(extension: String) : DataTypeImpl(extension, "carbos") {
         c.drawText(sub, cx, y, texto(tl, negrita = false))
     }
 
-    // Campo alto (media pantalla o pantalla completa): anillo arriba y rejilla 2 x 2
+    private fun minutosRestantes(e: CarbosState.Estado): Double? =
+        if (e.ritmoQuema < 0.003) null else e.reserva / e.ritmoQuema / 60.0
+
+    private fun textoTiempoCorto(e: CarbosState.Estado): String {
+        val m = minutosRestantes(e)?.toInt()?.coerceAtMost(599) ?: return "--"
+        return "${m / 60}:${"%02d".format(m % 60)}"
+    }
+
+    private fun textoKm(e: CarbosState.Estado): String {
+        val m = minutosRestantes(e) ?: return "--"
+        val v = velMedia ?: return "--"
+        if (v < 3) return "--"
+        return (m / 60.0 * v).coerceAtMost(999.0).toInt().toString()
+    }
+
+    /** Tarjeta redondeada (fondo del tema y borde fino) */
+    private fun tarjeta(c: Canvas, r: RectF) {
+        c.drawRoundRect(r, 14f, 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tema.fondo })
+        Temas.borde(c, r, 14f, tema)
+    }
+
+    /** Numero (con unidad pequena) centrado en la caja, lo mas grande que quepa */
+    private fun numero(c: Canvas, cx: Float, cy: Float, ancho: Float, alto: Float, txt: String, unidad: String, muestra: String, color: Int) {
+        val up = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = negro; textSize = max(14f, alto * 0.28f); typeface = Temas.negrita() }
+        val uw = if (unidad.isEmpty()) 0f else up.measureText(unidad) + 4f
+        val np = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; typeface = Temas.negrita(); textSize = alto * 1.3f }
+        while ((np.measureText(muestra) > ancho - uw || np.textSize * 0.72f > alto) && np.textSize > 10f) np.textSize -= 2f
+        val nw = np.measureText(txt)
+        val x0 = cx - (nw + uw) / 2
+        val base = cy + np.textSize * 0.36f
+        c.drawText(txt, x0, base, np)
+        if (uw > 0) c.drawText(unidad, x0 + nw + 4f, base, up)
+    }
+
+    private fun leyenda(c: Canvas, txt: String, cx: Float, y: Float, tam: Float) {
+        c.drawText(txt, cx, y, texto(tam, color = tema.etiqueta))
+    }
+
+    // Campo alto (estilo Hammerhead): 3 casillas arriba, anillo en el centro, 4 datos abajo
     private fun dibujarAlto(c: Canvas, w: Float, h: Float, e: CarbosState.Estado) {
-        val tt = h * 0.045f
-        c.drawText("CARBOS", w / 2, tt + 6, texto(tt))
-        val r = min(w * 0.30f, h * 0.18f)
-        val cy = tt + 16 + r * 1.15f
-        anillo(c, w / 2, cy, r, e)
-        var y = cy + r * 1.15f + h * 0.05f
-        c.drawText(textoRestante(e), w / 2, y, texto(h * 0.05f))
-        y += h * 0.035f
-        c.drawText("a la intensidad actual", w / 2, y, texto(h * 0.028f, negrita = false))
-        y += h * 0.025f
-        val fila = (h - y - 4) / 2f
-        val linea = Paint().apply { color = grisLinea; strokeWidth = 2f }
-        c.drawLine(10f, y, w - 10f, y, linea)
-        c.drawLine(10f, y + fila, w - 10f, y + fila, linea)
-        celda(c, w * 0.25f, y, fila, "COMIDO", "${e.comido} g", "total")
-        celda(c, w * 0.75f, y, fila, "RITMO", textoRitmo(e), "g/h  obj ${Cfg.OBJETIVO_GH}")
-        celda(c, w * 0.25f, y + fila, fila, "QUEMADO", "${e.quemado.toInt()} g", "estimado")
-        celda(c, w * 0.75f, y + fila, fila, "ULTIMA TOMA", textoUltima(e), "min")
+        val g = 6f
+        c.drawColor(tema.hueco)
+        val col = colorAnillo(e.pct)
+        val tl = max(13f, min(h * 0.022f, 20f))          // tamano de las leyendas
+        val altoArriba = h * 0.13f
+        val fila = h * 0.195f
+        val yAn = altoArriba + g
+        val yRej = h - 2 * fila - g
+        val altoAn = yRej - g - yAn
+
+        // 3 casillas
+        val cw3 = (w - 2 * g) / 3
+        val casillas = listOf(
+            Triple("TIEMPO RESTANTE", textoTiempoCorto(e), ""),
+            Triple("KM RESTANTES", textoKm(e), "km"),
+            Triple("GRAMOS", e.reserva.toInt().toString(), "g"),
+        )
+        val muestras = listOf("8:88", "88", "888")
+        for (k in 0 until 3) {
+            val x = k * (cw3 + g)
+            val r = RectF(x, 0f, x + cw3, altoArriba)
+            tarjeta(c, r)
+            val cortas = listOf("TIEMPO", "KM", "GRAMOS")
+            val lp = texto(tl, color = tema.etiqueta)
+            val et = if (lp.measureText(casillas[k].first) <= cw3 - 8) casillas[k].first else cortas[k]
+            leyenda(c, et, r.centerX(), tl * 1.25f, tl)
+            val color = if (k < 2) col else negro
+            numero(c, r.centerX(), tl * 1.5f + (altoArriba - tl * 1.5f) / 2, cw3 * 0.9f, (altoArriba - tl * 1.5f) * 0.8f,
+                casillas[k].second, casillas[k].third, muestras[k], color)
+        }
+
+        // anillo
+        val ra = RectF(0f, yAn, w, yAn + altoAn)
+        tarjeta(c, ra)
+        val r = min(w * 0.32f, altoAn * 0.40f)
+        val cx = w / 2
+        val cy = ra.centerY()
+        val grosor = r * 0.19f
+        val oval = RectF(cx - r, cy - r, cx + r, cy + r)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = grosor; color = gris }
+        c.drawArc(oval, 0f, 360f, false, p)
+        if (e.pct > 0) {
+            p.color = col
+            c.drawArc(oval, -90f, 360f * e.pct / 100f, false, p)
+        }
+        numero(c, cx, cy - r * 0.08f, (r - grosor) * 1.5f, r * 0.62f, e.pct.toString(), "%", "100", negro)
+        leyenda(c, "RESERVA", cx, cy + r * 0.55f, max(tl, r * 0.13f))
+
+        // 4 datos
+        val cw2 = (w - g) / 2
+        val rit = textoRitmo(e)
+        val colRit = if ((rit.toIntOrNull() ?: 0) >= Cfg.OBJETIVO_GH) 0xFF1E8E3E.toInt() else negro
+        val datos = listOf(
+            listOf("COMIDO", "${e.comido}", "g"),
+            listOf("RITMO", rit, "g/h"),
+            listOf("QUEMADO", "${e.quemado.toInt()}", "g"),
+            listOf("ULTIMA TOMA", textoUltima(e), "min"),
+        )
+        for (k in 0 until 4) {
+            val x = (k % 2) * (cw2 + g)
+            val y = yRej + (k / 2) * (fila + g)
+            val rr = RectF(x, y, x + cw2, y + fila)
+            tarjeta(c, rr)
+            leyenda(c, datos[k][0], rr.centerX(), y + tl * 1.4f, tl)
+            val top = y + tl * 1.8f
+            numero(c, rr.centerX(), top + (fila - tl * 1.8f) / 2, cw2 * 0.9f, (fila - tl * 1.8f) * 0.8f,
+                datos[k][1], datos[k][2], "888", if (k == 1) colRit else negro)
+        }
     }
 
     // Campo ancho y bajo: anillo a la izquierda y datos a la derecha
