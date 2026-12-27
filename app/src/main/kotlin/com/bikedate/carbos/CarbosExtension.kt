@@ -7,6 +7,7 @@ import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.StreamState
+import io.hammerhead.karooext.models.UserProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +32,12 @@ class CarbosExtension : KarooExtension("bikedatecarbos", "1.0") {
         super.onCreate()
         karooSystem = KarooSystemService(applicationContext)
         karooSystem.connect()
+        Cfg.init(applicationContext)
         serviceJob = CoroutineScope(Dispatchers.IO).launch {
+            // perfil del Karoo (FTP, zonas, peso)
+            launch {
+                karooSystem.consumerFlow<UserProfile>().collect { Cfg.perfil(it) }
+            }
             // potencia instantanea
             launch {
                 karooSystem.streamDataFlow(DataType.Type.POWER).collect {

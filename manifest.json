@@ -2,9 +2,9 @@
   "label": "Bike Date Carbos",
   "packageName": "com.bikedate.carbos",
   "latestApkUrl": "https://github.com/josfp1/carboskaroo/releases/latest/download/app-release.apk",
-  "latestVersion": "2.2",
-  "latestVersionCode": 13,
+  "latestVersion": "2.3",
+  "latestVersionCode": 14,
   "developer": "Bike Date",
   "description": "Campo de reserva de carbohidratos con tomas por botones AXS.",
-  "releaseNotes": "Carbos con el nuevo diseno: tiempo y km restantes, anillo centrado y 4 datos en tarjetas."
+  "releaseNotes": "Ajustes en la app del Karoo (FTP, zonas de potencia y pulso, peso, cadencia, carbos). Por defecto usa el perfil del Karoo. Icono del plato junto a la marcha."
 }

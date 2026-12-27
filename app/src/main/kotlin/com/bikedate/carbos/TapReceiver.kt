@@ -5,13 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 
-/** Toque sobre el campo Carbos: suma 20 g (ignora otro toque en menos de 2 s) */
+/** Toque sobre el campo Carbos: suma los gramos por toque (ignora otro toque en menos de 2 s) */
 class TapReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val ahora = SystemClock.elapsedRealtime()
         if (ahora - ultimoToque < 2000) return
         ultimoToque = ahora
-        CarbosState.sumar(GRAMOS_TOQUE)
+        CarbosState.sumar(Cfg.GRAMOS_TOMA)
     }
 
     companion object {

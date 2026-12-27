@@ -51,7 +51,6 @@ class PantallaDataType(
     private class Datos {
         val v = ConcurrentHashMap<String, Double>()
         @Volatile var marchas = Marchas.Lectura()
-        @Volatile var peso = Cfg.PESO_KG
         fun get(k: String): Double? = v[k]
     }
 
@@ -74,6 +73,7 @@ class PantallaDataType(
         val d = if (config.preview) ejemplo() else Datos()
 
         Temas.cargar(context)
+        Cfg.init(context)
         val scope = CoroutineScope(Dispatchers.IO)
         if (!config.preview) {
             for (t in tipos) {
@@ -86,9 +86,7 @@ class PantallaDataType(
             }
             scope.launch { Marchas.flujo(karooSystem).collect { d.marchas = it } }
             scope.launch {
-                karooSystem.consumerFlow<UserProfile>().collect { p ->
-                    if (p.weight > 20f) d.peso = p.weight.toDouble()
-                }
+                karooSystem.consumerFlow<UserProfile>().collect { p -> Cfg.perfil(p) }
             }
         }
         scope.launch {
@@ -248,7 +246,7 @@ class PantallaDataType(
         }
         tarjeta(c, corte + g2, ys[1], wf, fin(1), bgP) { x, y, cw, ch ->
             val lh = etiqueta(c, x, y, cw, "W/KG", 2, etP)
-            val wkg = pot?.let { String.format(Locale.US, "%.1f", it / d.peso) } ?: "--"
+            val wkg = pot?.let { String.format(Locale.US, "%.1f", it / Cfg.PESO_KG) } ?: "--"
             valor(c, x, y + lh, cw, ch - lh, wkg, "", "8.8", fgP)
         }
 
@@ -453,21 +451,125 @@ class PantallaDataType(
             valor(c, x, y + lh, cw, ch - lh, "--", "", "88", T.texto)
             return
         }
-        val n = l.pinon.max ?: l.bici?.cassette?.size
-        val suf = ""   // solo el numero de la marcha
+        // plato grande / pequeno (solo bicis de doble plato)
+        val b = l.bici
+        val grande: Boolean? = if (b != null && b.platos.size >= 2) {
+            val dp = l.platoDientes
+            if (dp != null) dp >= b.platos.max() else (l.plato.marcha ?: 1) >= 2
+        } else {
+            null
+        }
+        val ia = if (grande != null) (ch - lh) * 0.62f else 0f
+        val iw = if (grande == null) 0f else if (Cfg.ICONO_PLATO == 2) ia * 1.3f else ia
+        val gap = if (grande != null) 14f else 0f
         val np = pintura((ch - lh) * 1.05f)
-        val sp = pintura(np.textSize * 0.45f)
-        while ((np.measureText("88") + sp.measureText(suf) > cw * 0.92f || np.textSize * 0.72f > (ch - lh) * 0.82f) && np.textSize > 10f) {
+        while ((np.measureText("88") > cw * 0.92f - iw - gap || np.textSize * 0.72f > (ch - lh) * 0.82f) && np.textSize > 10f) {
             np.textSize -= 2f
-            sp.textSize = np.textSize * 0.45f
         }
         val txt = m.toString()
         val cifra = np.textSize * 0.72f
-        val base = y + lh + (ch - lh) / 2 + cifra / 2
-        val tw = np.measureText(txt) + sp.measureText(suf)
-        val x0 = x + (cw - tw) / 2
-        c.drawText(txt, x0, base, np)
-        c.drawText(suf, x0 + np.measureText(txt), base, sp)
+        val cy = y + lh + (ch - lh) / 2
+        val nw = np.measureText(txt)
+        val x0 = x + (cw - (nw + gap + iw)) / 2
+        c.drawText(txt, x0, cy + cifra / 2, np)
+        if (grande == null) return
+        val icx = x0 + nw + gap + iw / 2
+        if (Cfg.ICONO_PLATO == 2) {
+            if (grande) liebre(c, icx, cy, ia * 1.3f) else tortuga(c, icx, cy, ia * 1.3f)
+        } else {
+            plato(c, icx, cy, if (grande) ia * 0.42f else ia * 0.28f, if (grande) 16 else 11)
+        }
+    }
+
+    private fun plato(c: Canvas, cx: Float, cy: Float, r: Float, dientes: Int) {
+        val p = relleno(T.texto)
+        val dw = r * 0.24f
+        val path = Path()
+        for (i in 0 until dientes) {
+            val a = i * 2 * Math.PI / dientes
+            val ca = Math.cos(a).toFloat()
+            val sa = Math.sin(a).toFloat()
+            val r1 = r * 0.9f
+            val r2 = r * 1.2f
+            val px = -sa * dw / 2
+            val py = ca * dw / 2
+            path.moveTo(cx + ca * r1 + px, cy + sa * r1 + py)
+            path.lineTo(cx + ca * r2 + px, cy + sa * r2 + py)
+            path.lineTo(cx + ca * r2 - px, cy + sa * r2 - py)
+            path.lineTo(cx + ca * r1 - px, cy + sa * r1 - py)
+            path.close()
+        }
+        c.drawPath(path, p)
+        c.drawCircle(cx, cy, r, p)
+        c.drawCircle(cx, cy, r * 0.7f, relleno(T.fondo))
+        c.drawCircle(cx, cy, r * 0.32f, p)
+        c.drawCircle(cx, cy, r * 0.13f, relleno(T.fondo))
+    }
+
+    private fun liebre(c: Canvas, cx: Float, cy: Float, s: Float) {
+        val u = s / 60f
+        val x = cx - 39 * u
+        val y = cy - 30 * u
+        val p = relleno(T.texto)
+        c.drawOval(RectF(x + 14 * u, y + 25 * u, x + 54 * u, y + 47 * u), p)
+        c.drawCircle(x + 56 * u, y + 25 * u, 8 * u, p)
+        c.drawOval(RectF(x + 50.8f * u, y - 2 * u, x + 57.2f * u, y + 20 * u), p)
+        c.drawOval(RectF(x + 58 * u, y, x + 64 * u, y + 20 * u), p)
+        c.drawPath(poli(x, y, u, floatArrayOf(40f, 42f, 52f, 52f, 58f, 51f, 46f, 40f)), p)
+        c.drawPath(poli(x, y, u, floatArrayOf(22f, 40f, 6f, 50f, 3f, 47f, 16f, 37f)), p)
+        c.drawCircle(x + 14 * u, y + 31 * u, 4 * u, p)
+        val l = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = T.texto; strokeWidth = 2.5f * u + 1; strokeCap = Paint.Cap.ROUND }
+        c.drawLine(x + 2 * u, y + 22 * u, x + 14 * u, y + 22 * u, l)
+        c.drawLine(x, y + 30 * u, x + 8 * u, y + 30 * u, l)
+        c.drawCircle(x + 59 * u, y + 24 * u, 1.6f * u, relleno(T.fondo))
+    }
+
+    private fun tortuga(c: Canvas, cx: Float, cy: Float, s: Float) {
+        val u = s / 60f
+        val x = cx - 39 * u
+        val y = cy - 30 * u
+        val bx = x + 35 * u
+        val by = y + 44 * u
+        val p = relleno(T.texto)
+        val conc = Path()
+        for (i in 0..12) {
+            val a = Math.PI * i / 12
+            val px = (bx - 25 * u * Math.cos(a)).toFloat()
+            val py = (by - 22 * u * Math.sin(a)).toFloat()
+            if (i == 0) conc.moveTo(px, py) else conc.lineTo(px, py)
+        }
+        conc.close()
+        c.drawPath(conc, p)
+        c.drawOval(RectF(x + 58 * u, y + 32 * u, x + 74 * u, y + 44 * u), p)
+        c.drawRoundRect(RectF(x + 14 * u, y + 43 * u, x + 22 * u, y + 52 * u), 3f, 3f, p)
+        c.drawRoundRect(RectF(x + 47 * u, y + 43 * u, x + 55 * u, y + 52 * u), 3f, 3f, p)
+        c.drawPath(poli(x, y, u, floatArrayOf(10f, 42f, 3f, 45f, 10f, 46f)), p)
+        val l = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = T.fondo; strokeWidth = 2f * u + 1; style = Paint.Style.STROKE }
+        val arco = Path()
+        for (k in 0..10) {
+            val a = Math.PI * k / 10
+            val px = (bx - 18 * u * Math.cos(a)).toFloat()
+            val py = (by - 15 * u * Math.sin(a)).toFloat()
+            if (k == 0) arco.moveTo(px, py) else arco.lineTo(px, py)
+        }
+        c.drawPath(arco, l)
+        c.drawLine(bx, by - 15 * u, bx, by, l)
+        c.drawLine(bx - 11 * u, by - 11 * u, bx - 5 * u, by, l)
+        c.drawLine(bx + 11 * u, by - 11 * u, bx + 5 * u, by, l)
+        c.drawCircle(x + 69 * u, y + 36 * u, 1.5f * u, relleno(T.fondo))
+    }
+
+    private fun poli(x: Float, y: Float, u: Float, pts: FloatArray): Path {
+        val p = Path()
+        var i = 0
+        while (i < pts.size) {
+            val px = x + pts[i] * u
+            val py = y + pts[i + 1] * u
+            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+            i += 2
+        }
+        p.close()
+        return p
     }
 
     /** Franja de carbos: barra que se vacia (verde > 60 %, naranja >= 30 %, rojo) */
